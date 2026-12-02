@@ -1,0 +1,29 @@
+# Module 4: promote the same commit through dev, then prod (with approval).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - container-app/**
+      - k8s/**
+      # Changing the Hello AWS test workflow never redeploys the app.
+      - .github/workflows/hello-aws.yml
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  dev:
+    uses: ./.github/workflows/_deploy-stage.yml
+    with:
+      environment: dev
+
+  # 🎯 CHALLENGE: add a "prod" job that
+  #    - only runs after dev succeeds
+  #    - uses the "prod" GitHub environment (so it waits for approval)

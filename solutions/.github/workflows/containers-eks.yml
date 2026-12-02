@@ -1,0 +1,81 @@
+# Optional module: build the app (frontend/ + lambda/api/) as a container and deploy it to Amazon EKS Auto Mode.
+name: Containers - EKS Auto Mode
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - container-app/**
+      - frontend/**
+      - lambda/api/**
+      - k8s/**
+      - .github/workflows/containers-eks.yml
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency: containers-eks
+
+jobs:
+  build-and-deploy:
+    # Runs on your AWS CodeBuild runner (infra/runner, from Module 1): a fresh, single-use runner for each job.
+    runs-on: codebuild-commit-to-cloud-runner-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make sure jq is installed
+        run: command -v jq >/dev/null || { if command -v sudo >/dev/null; then S=sudo; fi; $S dnf install -y jq || $S apt-get install -y jq; }
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_CONTAINERS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-eks-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image (tagged with the commit SHA)
+        id: image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/commit-to-cloud/hello:eks-${{ github.sha }}
+        run: |
+          docker build --build-arg APP_VERSION=${{ github.sha }} -f container-app/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "uri=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Make sure kubectl is installed
+        run: |
+          if ! command -v kubectl >/dev/null; then
+            ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+            mkdir -p "$RUNNER_TEMP/bin"
+            curl -sSLo "$RUNNER_TEMP/bin/kubectl" "https://dl.k8s.io/release/$(curl -sSL https://dl.k8s.io/release/stable.txt)/bin/linux/$ARCH/kubectl"
+            chmod +x "$RUNNER_TEMP/bin/kubectl"
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Connect kubectl to the cluster
+        run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER_NAME }}"
+
+      - name: Deploy
+        run: |
+          sed -e "s#IMAGE_PLACEHOLDER#${{ steps.image.outputs.uri }}#" \
+              -e "s#REGION_PLACEHOLDER#${{ vars.AWS_REGION }}#" k8s/deployment.yaml > /tmp/deployment.yaml
+          kubectl apply -n default -f k8s/serviceaccount.yaml -f /tmp/deployment.yaml -f k8s/service.yaml
+          kubectl rollout status deployment/hello -n default --timeout=5m
+
+      - name: Smoke test
+        run: |
+          set -o pipefail  # a failing command before | tee fails the step
+          for i in $(seq 1 40); do
+            HOST=$(kubectl get service hello -n default -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+            if [ -n "$HOST" ] && curl -fsS "http://$HOST/" | tee response.json; then break; fi
+            echo "waiting for the load balancer..."; sleep 15
+          done
+          echo "Service URL: http://$HOST"
+          echo  # the response has no trailing newline
+          jq -e --arg v "${{ github.sha }}" '.version == $v' response.json

@@ -1,0 +1,84 @@
+# Optional module: build the app (frontend/ + lambda/api/) as a container and deploy it to Amazon ECS Express Mode.
+name: Containers - ECS Express Mode
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - container-app/**
+      - frontend/**
+      - lambda/api/**
+      - .github/workflows/containers-ecs.yml
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency: containers-ecs
+
+env:
+  SERVICE_NAME: hello-express
+
+jobs:
+  build-and-deploy:
+    # Runs on your AWS CodeBuild runner (infra/runner, from Module 1): a fresh, single-use runner for each job.
+    runs-on: codebuild-commit-to-cloud-runner-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make sure jq is installed
+        run: command -v jq >/dev/null || { if command -v sudo >/dev/null; then S=sudo; fi; $S dnf install -y jq || $S apt-get install -y jq; }
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_CONTAINERS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-ecs-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image (tagged with the commit SHA)
+        id: image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/commit-to-cloud/hello:ecs-${{ github.sha }}
+        run: |
+          docker build --build-arg APP_VERSION=${{ github.sha }} -f container-app/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "uri=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to ECS Express Mode
+        id: deploy
+        uses: aws-actions/amazon-ecs-deploy-express-service@v1
+        with:
+          service-name: ${{ env.SERVICE_NAME }}
+          image: ${{ steps.image.outputs.uri }}
+          container-port: 8080
+          execution-role-arn: ${{ vars.ECS_EXECUTION_ROLE_ARN }}
+          infrastructure-role-arn: ${{ vars.ECS_INFRASTRUCTURE_ROLE_ARN }}
+          # The app's own role: read and write the items table. ECS gives the container its credentials.
+          task-role-arn: ${{ vars.ECS_TASK_ROLE_ARN }}
+          health-check-path: /health
+          environment-variables: |
+            [
+              { "name": "STAGE", "value": "ecs" },
+              { "name": "RUNTIME", "value": "Amazon ECS Express Mode" },
+              { "name": "TABLE_NAME", "value": "commit-to-cloud-containers" },
+              { "name": "AWS_REGION", "value": "${{ vars.AWS_REGION }}" }
+            ]
+
+      - name: Smoke test
+        run: |
+          set -o pipefail  # a failing command before | tee fails the step
+          URL="${{ steps.deploy.outputs.endpoint }}"
+          case "$URL" in http*) ;; *) URL="https://$URL" ;; esac
+          echo "Service URL: $URL"
+          for i in $(seq 1 30); do
+            if curl -fsS "$URL/" | tee response.json; then break; fi
+            echo "waiting for the service..."; sleep 10
+          done
+          echo  # the response has no trailing newline
+          jq -e --arg v "${{ github.sha }}" '.version == $v' response.json

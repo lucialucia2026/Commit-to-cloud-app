@@ -1,0 +1,14 @@
+# Terraform: providers and local state never go into Git. The lock file does: it pins provider checksums.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infra/app/.build/
+# Workflow outputs
+outputs.json
+plan.txt
+response.json
+node_modules
+.DS_Store
+test.txt
+checkov.txt

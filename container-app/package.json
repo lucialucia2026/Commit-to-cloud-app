@@ -1,0 +1,14 @@
+{
+  "name": "commit-to-cloud-container",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs the Commit to Cloud app (frontend/ and lambda/api/) in a container",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1171.0",
+    "@aws-sdk/client-secrets-manager": "^3.1171.0",
+    "@aws-sdk/lib-dynamodb": "^3.1171.0"
+  }
+}

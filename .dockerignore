@@ -1,0 +1,7 @@
+# Only these folders go into the container build.
+*
+!container-app/package.json
+!container-app/package-lock.json
+!container-app/server.mjs
+!lambda/api/**
+!frontend/**

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Commit to Cloud</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand"><span aria-hidden="true">🚀</span><span>Commit to Cloud</span></span>
+      <span id="stage" class="badge">…</span>
+    </header>
+
+    <section class="card">
+      <h1 id="message">Loading…</h1>
+      <dl class="facts">
+        <div><dt>Stage</dt><dd id="stage-name">…</dd></div>
+        <div><dt>Version (Git commit)</dt><dd><code id="version">…</code></dd></div>
+        <div><dt>Runs on</dt><dd id="runtime">…</dd></div>
+        <div id="served-by-fact" hidden><dt>Served by</dt><dd><code id="served-by"></code></dd></div>
+      </dl>
+      <div class="pipeline" id="pipeline" aria-label="Pipeline"></div>
+    </section>
+
+    <section class="card">
+      <h2>Items</h2>
+      <p class="muted">Stored in Amazon DynamoDB. Add one to check that the whole stack works.</p>
+      <form id="add">
+        <input id="name" name="name" maxlength="100" required placeholder="Name an item" autocomplete="off" aria-label="Item name">
+        <button type="submit">Add</button>
+      </form>
+      <p id="error" class="error" role="alert"></p>
+      <ul id="items"></ul>
+      <p id="empty" class="muted" hidden>No items yet.</p>
+    </section>
+
+    <footer>Deployed by GitHub Actions with OIDC. No AWS access keys anywhere.</footer>
+  </main>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
